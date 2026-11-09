@@ -83,6 +83,19 @@ struct bb_ctl {
     Object *strip;           /* menu: a hidden top-level menu's own strip (context / pop-up) */
     char *ctxmenu;           /* ContextMenu set at run time (NULL = the .afg's contextmenu=) */
     int dead;                /* menu removed at run time */
+    struct Node *sbnode;     /* tool: its speedbar node */
+    bb_ctl *bar;             /* tool: its toolbar */
+    Object *img, *selimg;    /* tool / image / button: bitmap.image objects (ours to dispose) */
+    Object **panels;         /* statusbar: one read-only button per panel */
+    int npanels;
+    void *ext;               /* the ui_*.c kinds' own state */
+    char *ret_buf;           /* the last string returned by a control without a form */
+    /* listbrowser: columns, multiple selection, row data (parallel to items) */
+    int ncols, multi, sortable, sortcol, sortorder;
+    struct ColumnInfo *colinfo;
+    char **coltitles;
+    uint8 *msel;
+    int32 *idata;
 };
 
 struct bb_form {
@@ -116,6 +129,10 @@ struct bb_form {
     uint32 last_secs, last_micros;
     bb_ctl *last_down;
     int32_t movex, movey;    /* the last MouseMove position reported while dragging */
+    int dropmode;            /* OLEDropMode: an AppWindow for dropped files */
+    int iconified;           /* iconify=1 and iconified (WindowState = 1) */
+    int modal_depth;         /* > 0 while shown with vbModal */
+    struct AppWindow *appwin;
 };
 
 
@@ -158,6 +175,91 @@ int32 vint(const bb_fval *v);
 const char *vstr(const bb_fval *v, char *buf);
 int vb_bool(int b);
 bb_ctl *bbf_ctl_by_gid(bb_form *f, uint32 gid);
+
+void bbf_gadget_tags(bb_ctl *c, tags *t);
+
+/* ui_bars.c: the kinds of docs/ui.md that are built into the layout (toolbar, statusbar,
+   image, ...) and the ones without a gadget (tool, commondialog) */
+Object *bbf_ext_build(bb_form *f, afg_node *n, bb_ctl *c, tags *t);
+int bbf_ext_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
+int bbf_ext_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+int bbf_ext_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+void bbf_ext_gadget_up(bb_form *f, bb_ctl *c, uint16 code);
+void bbf_ext_free(bb_ctl *c);         /* after the window object (and its gadgets) is gone */
+Object *bbf_load_image(const char *file, const char *selfile);
+void bbf_tools_follow_menu(bb_form *f, const char *menu, int enabled);
+void bbf_ext_cleanup(void);
+struct Library *bbf_class_lib(int c);
+void bbf_items_insert(bb_ctl *c, int at, const char *s);
+
+/* ui_controls.c: texteditor additions, listbrowser columns/sorting/multi-select, tabs,
+   treeview, grid */
+int bbf_editor_get(bb_ctl *c, const char *prop, bb_fval *out);
+int bbf_editor_set(bb_ctl *c, const char *prop, const bb_fval *v);
+int bbf_editor_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+void bbf_editor_update(bb_ctl *c);           /* IDCMPUPDATE: CursorMove / Change */
+int bbf_list_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
+int bbf_list_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+int bbf_list_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+void bbf_list_sync_sel(bb_ctl *c);           /* read the multi-select states back from the nodes */
+int bbf_list_title_click(bb_ctl *c);         /* GADGETUP with LBRE_TITLECLICK: sort; the column */
+void bbf_list_setup(bb_ctl *c, tags *t);     /* columns= / multiselect= / sortable= at build */
+struct Node *bbf_list_node(bb_ctl *c, int i); /* a row's node (with columns) */
+int bbf_get2(bb_ctl *c, const char *prop, int i, int j, bb_fval *out);
+int bbf_set2(bb_ctl *c, const char *prop, int i, int j, const bb_fval *v);
+extern struct ListBrowserIFace *bbf_ILB;
+Object *bbf_build(bb_form *f, afg_node *n);    /* forms.c: the BOOPSI object of a .afg node */
+
+/* ui_tabs_tree.c */
+Object *bbf_tabs_build(bb_form *f, afg_node *n, bb_ctl *c, tags *t);
+Object *bbf_tree_build(bb_form *f, afg_node *n, bb_ctl *c, tags *t);
+void bbf_tree_free(bb_ctl *c);
+int bbf_tt_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
+int bbf_tt_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+int bbf_tt_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+void bbf_tt_gadget_up(bb_form *f, bb_ctl *c, uint16 code);
+
+/* ui_grid.c */
+Object *bbf_grid_build(bb_form *f, afg_node *n, bb_ctl *c, tags *t);
+void bbf_grid_free(bb_ctl *c);
+int bbf_grid_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
+int bbf_grid_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+int bbf_grid_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+int bbf_grid_get2(bb_ctl *c, const char *prop, int i, int j, bb_fval *out);
+int bbf_grid_set2(bb_ctl *c, const char *prop, int i, int j, const bb_fval *v);
+void bbf_grid_gadget_up(bb_form *f, bb_ctl *c, uint16 code);
+void bbf_grid_update(bb_form *f, bb_ctl *c, uint16 part);   /* IDCMPUPDATE from its scrollers */
+void bbf_grid_refresh(bb_ctl *c);                            /* window opened / resized */
+int bbf_grid_mouse(bb_ctl *c, int down, int up, int move, int x, int y, uint32 qual, uint32 secs, uint32 micros);
+int bbf_grid_key(bb_ctl *c, int raw, uint32 qual);          /* 1 = the grid took the key */
+#define BBF_PART_SHIFT 12                                    /* gadget ids of a control's parts */
+#define BBF_GID_MASK ((1 << BBF_PART_SHIFT) - 1)
+void bbf_grid_blur(bb_ctl *c);
+int bbf_grid_focused(bb_ctl *c);
+extern int bbf_last_part;                                    /* the part of the last GADGETUP */
+int bbf_vb_key(int raw);
+int bbf_vb_shift(uint32 q);
+int bbf_map_key(int raw, uint32 qual);                       /* Latin-1 character, 0 = none */
+
+/* ui_dialog.c: commondialog (also used by CreateObject("Boing.CommonDialog")) */
+int bbf_dialog_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
+int bbf_dialog_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+int bbf_dialog_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
+void bbf_dialog_free(bb_ctl *c);
+void bbf_dialog_cleanup(void);
+struct Window *bbf_front_window(void);
+void bbf_handle_form(bb_form *f);       /* one round of a window's input */
+void bbf_form_discard(bb_form *f);      /* free a private form (requesters) without events */
+
+/* ui_app.c: Workbench, ARexx, locale, help */
+uint32 bbf_app_sigmask(void);
+void bbf_app_signals(uint32 got);
+void bbf_app_window_open(bb_form *f);
+void bbf_app_window_close(bb_form *f);
+void bbf_app_cleanup(void);
+int bbf_app_help_key(bb_form *f);
+void bbf_localize(afg_node *root);
+const char *bbf_app_str(int32 id, const char *def);
 
 /* ui_menu.c */
 int bbf_menus_build(bb_form *f, tags *wintags);    /* adds WINDOW_MenuStrip etc.; 0 = failed */

@@ -21,6 +21,15 @@ Conventions:
 - Setting a property from code doesn't fire the control's `Change`/`Click` event, except
   where noted (VB6 fires `Change` when code sets `Text`; we do the same for `Text`).
 
+**On the host** (macOS/Linux) there is no GUI. A form program fails with a message, unless
+`BOING_HEADLESS=1` is set: then the forms run without a display (`src/runtime/posix/forms.c`).
+Controls keep their properties, events fire as on AmigaOS (`Form_Load` while loading,
+`Activate` and `Resize` on `Show`, `Click`/`Change` when code sets `ListIndex`/`Value`/`Text`,
+`QueryUnload`/`Unload`), timers fire in real time, canvases draw as always, and the event loop
+ends when the last form is unloaded or after `BOING_HEADLESS_SECS` seconds (default 10). A
+program's own test mode can so run in `make test`, under sanitizers too (see
+`examples/tincture/tests/host-test.sh`).
+
 ## Properties every control has
 
 | Property | Type | Design-time key | Notes |
@@ -49,14 +58,18 @@ but no `Enabled`, `ToolTipText` or `SetFocus`.
 | `Left`, `Top` | Long | — | window position on the screen |
 | `Visible` | Boolean | — | `Show`/`Hide` |
 | `Enabled` | Boolean | — | `False` = busy pointer and no input |
-| `WindowState` | Integer | — | 0 normal, 1 minimised (iconified) |
+| `WindowState` | Integer | — | 0 normal, 1 iconified (needs `iconify=1`) |
+| | | `remember` | the window box is saved in ENV:/ENVARC: and used next time |
+| | | `iconify` | an iconify gadget |
+| | | `toolwindow` | no size or depth gadget |
+| | | `dropfiles` | an AppWindow (see Drag and drop) |
 | `Tag` | String | — | |
 | `ContextMenu` | String | `contextmenu` | the window's context menu (over no control that has one) |
 | `ContextControl` | String, R/O | — | the control the last context menu was opened over |
 
 | Method | Notes |
 |---|---|
-| `Show` | creates (fires `Form_Load` the first time) and opens the window |
+| `Show [vbModal]` | creates (fires `Form_Load` the first time) and opens the window; with `vbModal` (1) it returns when the form is hidden or unloaded, the other forms take no input meanwhile |
 | `PopupMenu menu [, x, y]` | opens a hidden top-level menu at the pointer (or x, y in the window) |
 | `AddMenu id, caption [, parent [, key]]` | a menu added at run time (no parent = a new title) |
 | `RemoveMenu id` | |
@@ -203,10 +216,21 @@ Esc (27), Tab (9), Backspace (8), Delete (46), Help (`vbKeyHelp` = 47). `Shift` 
 | `RemoveItem index` | method | |
 | `Clear` | method | |
 
+| `ColumnCount` | Long, R/O | `columns` (`"Name\|Size\|Date"`; rows are tab-separated: `AddItem "a" & vbTab & "1"`) |
+| `ColumnTitle(i)` | String | `columns` |
+| `Cell(row, col)` | String (get and set) | |
+| `Selected(i)` | Boolean | `multiselect` |
+| `SelCount` | Long, R/O | |
+| `SortColumn`, `SortOrder` | Long | `sortable` (title clicks sort); 0 ascending, 1 descending |
+| `ItemData(i)` | Long | — (moves with its row) |
+| `Sort [col [, order]]` | method | numbers sort as numbers |
+| | | `widths` (column weights) |
+
 | Event | Signature | When |
 |---|---|---|
 | `Click` | `<id>_Click()` | a row was selected (by the user, or code set `ListIndex`) |
 | `DblClick` | `<id>_DblClick()` | a row was double-clicked (`Click` comes first) |
+| `ColumnClick` | `<id>_ColumnClick(Column As Integer)` | a column title was clicked (with `sortable=1` the list is sorted first) |
 
 ## Text label (`label`) — VB `Label`
 
@@ -253,10 +277,23 @@ No events.
 | `Locked` | Boolean | — |
 | `SelText` | String | the selected text; setting it replaces the selection |
 | `LineCount` | Long, R/O | |
+| `SelStart`, `SelLength` | Long | — (characters from the start) |
+| `CurrentLine`, `CurrentColumn` | Long | — (0-based cursor) |
+| `Modified` | Boolean | — |
+| `FixedFont` | Boolean | `fixedfont` |
+| `TabSize` | Long | — |
+| `Bold`, `Italic`, `Underline` | Boolean | — (the selection / at the cursor) |
+| `CanUndo`, `CanRedo` | Boolean, R/O | — |
+| `Cut`, `Copy`, `Paste`, `Undo`, `Redo`, `Clear`, `SelectAll` | method | |
+| `InsertText s` | method | at the cursor |
+| `Find(text [, matchCase [, fromTop]])` | method | selects the match; True if found |
+| `Replace(find, with [, all [, matchCase]])` | method | returns how many |
+| `LoadFile path`, `SaveFile path` | method | |
 
 | Event | Signature |
 |---|---|
-| `Change` | `<id>_Change()` |
+| `Change` | `<id>_Change()` (also while typing) |
+| `CursorMove` | `<id>_CursorMove()` — the cursor moved |
 
 ## Timer (`timer`) — VB `Timer` — **new .afg kind**
 
@@ -354,6 +391,196 @@ The form's methods and properties for menus: `Me.PopupMenu menu [, x, y]`,
 hidden menu the right mouse button opens over it; `Me.ContextControl` (String, R/O) is the
 control the last context menu was opened over.
 
+## Toolbar (`toolbar`) — VB `Toolbar` — **new .afg kind**
+
+A row of buttons (speedbar.gadget) holding `tool` objects; it reports no events itself (each
+tool has its own `Click`). [ui.md](ui.md#2-toolbars-and-status-bars)
+
+```
+toolbar id=tb
+  tool id=tbOpen text="Open" image="TBImages:open" hint="Open a file" menu=mnuOpen
+  tool separator=1
+  tool id=tbGrid text="Grid" toggle=1 checked=1
+```
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `ButtonCount` | Long, R/O | — | tools, separators included |
+| | | `textonly` | only the texts |
+| | | `imagesonly` | only the pictures |
+| | | `vertical` | a vertical bar |
+
+## Tool (`tool`) — VB `Button` of a Toolbar — **new .afg kind**
+
+Only inside a `toolbar`.
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `Caption` / `Text` | String | `text` | |
+| `Picture` | String | `image` | a picture file (datatypes); `selimage` = the pressed picture |
+| `ToolTipText` | String | `hint` | |
+| `Enabled` | Boolean | `disabled` (inverted) | follows the `menu=` item's `Enabled` |
+| `Value` | Integer | `checked` | toggle tools (`toggle=1`): 0 / 1 |
+| | | `separator` | a separator instead of a button |
+| | | `menu` | the menu item it stands for: its `Click` also calls `<menu>_Click` |
+
+| Event | Signature |
+|---|---|
+| `Click` | `<id>_Click()` |
+
+## Status bar (`statusbar`) — VB `StatusBar` — **new .afg kind**
+
+```
+statusbar id=sb panels="Ready|Ln 1|100%" widths="0|60|50"
+```
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `Text` / `SimpleText` | String | first of `panels` | panel 0 |
+| `Panel(i)` | String | `panels` | panel i |
+| `PanelCount` | Long, R/O | | |
+| | | `widths` | pixel widths, 0 = takes the rest |
+
+No events.
+
+## Image (`image`) — VB `Image` — **new .afg kind**
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `Picture` | String | `file` | a picture file (datatypes) |
+| | | `frame` | a recessed frame around it |
+
+No events.
+
+## Tabs (`tabs`) — VB `TabStrip` — **new .afg kind**
+
+A clicktab whose children (layouts) are the pages; each page's `title` is its tab.
+
+```
+tabs id=pages
+  vlayout title="General"
+    ...
+  vlayout title="Advanced"
+    ...
+```
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `Tab` | Long | `selected` | the page shown, 0-based (also `Value`) |
+| `TabCount` | Long, R/O | number of pages | |
+| `TabCaption(i)` | String | the pages' `title` | |
+
+| Event | Signature | When |
+|---|---|---|
+| `Click` | `<id>_Click()` | another tab was chosen (also when code sets `Tab`) |
+
+## Tree view (`treeview`) — VB `TreeView` — **new .afg kind**
+
+A hierarchical list; nodes have a key (unique) and a parent key.
+
+| Property / method | Type | Notes |
+|---|---|---|
+| `AddNode key, parent, text` | method | parent `""` = a root node; error 457 for a key in use |
+| `RemoveNode key` | method | with its children |
+| `Clear` | method | |
+| `Expand key`, `Collapse key` | method | |
+| `NodeText(key)` | method / `NodeText key, text` | |
+| `NodeParent(key)` | method | the parent's key, "" for a root |
+| `NodeExpanded(key)` | method | |
+| `NodeCount` | Long, R/O | |
+| `SelectedKey` | String | setting it opens the node's parents and selects it |
+| `EventKey` | String, R/O | the node of the last event |
+
+| Event | Signature | When |
+|---|---|---|
+| `NodeClick` | `<id>_NodeClick()` | a node was selected (`SelectedKey`) |
+| `DblClick` | `<id>_DblClick()` | |
+| `Expand` | `<id>_Expand()` | the user opened a node (`EventKey`) |
+| `Collapse` | `<id>_Collapse()` | the user closed a node |
+
+## Grid (`grid`) — VB `MSFlexGrid` — **new .afg kind**
+
+An editable cell grid drawn by the runtime, with scrollers. [ui.md](ui.md#grid-grid--an-editable-cell-grid-vb-msflexgrid-for-spreadsheets)
+
+```
+grid id=sheet rows=100 cols=27 fixedrows=1 fixedcols=1 colwidth=64 editable=1 headers=1
+```
+
+| Property / method | Type | Design-time key | Notes |
+|---|---|---|---|
+| `Rows`, `Cols` | Long | `rows`, `cols` | |
+| `FixedRows`, `FixedCols` | Long | `fixedrows`, `fixedcols` | title rows / columns |
+| | | `headers` | titles A, B, C... and 1, 2, 3... in them |
+| `Row`, `Col` | Long | | the current cell |
+| `Text` | String | | the current cell; setting it sets every selected cell |
+| `TextMatrix(row, col)` | String | | any cell (get and set) |
+| `ColWidth(col)` | Long | `colwidth` | pixels; `ColWidth = n` sets every column |
+| `RowHeight` | Long | | |
+| `ColAlignment(col)` | Long | | 0 left, 1 right, 2 centre (default: numbers right) |
+| `CellBold(row, col)`, `CellForeColor(row, col)`, `CellBackColor(row, col)` | | | also without indexes for the current cell |
+| `TopRow`, `LeftCol` | Long | | scrolling |
+| `SelStartRow`, `SelStartCol`, `SelEndRow`, `SelEndCol` | Long | | the selected range |
+| `Editable` | Boolean | `editable` | typing starts editing a cell |
+| `Editing` | Boolean, R/O | | |
+| `Redraw` | Boolean | | False while filling many cells |
+| `AddItem text [, row]` | method | | a row; cells separated by `vbTab` |
+| `RemoveItem row` | method | | |
+| `Clear` | method | | the cells (not the titles) |
+| `EditCell` | method | | start editing the current cell |
+
+| Event | Signature | When |
+|---|---|---|
+| `EnterCell` | `<id>_EnterCell()` | the current cell changed (after) |
+| `LeaveCell` | `<id>_LeaveCell()` | it is about to change |
+| `BeforeEdit` | `<id>_BeforeEdit(Cancel As Integer)` | editing is about to start |
+| `AfterEdit` | `<id>_AfterEdit()` | an edit was committed (Return, Tab, cursor keys, a click elsewhere) or Del cleared cells |
+| `Click` | `<id>_Click()` | |
+| `DblClick` | `<id>_DblClick()` | (starts editing when `Editable`) |
+| `KeyDown` | `<id>_KeyDown(KeyCode As Integer, Shift As Integer)` | a key while the grid has the focus; set KeyCode = 0 to swallow it |
+| `Scroll` | `<id>_Scroll()` | |
+
+Keys: cursor keys (with Shift: extend the selection), Tab, Return, Page Up/Down, Home/End,
+F2 (edit), Del (clear the selection), Esc (cancel an edit).
+
+## Layouts: splitter, picture buttons
+
+- `hlayout splitter=1` / `vlayout splitter=1`: draggable bars between the children.
+- `button image="file" [selimage="file"] [text="..."]`: a button with a picture (and its text
+  beside it).
+
+## Common dialog (`commondialog`) — VB `CommonDialog` — **new .afg kind**
+
+Not a gadget: takes no space (like `timer`). Also `CreateObject("Boing.CommonDialog")`.
+[ui.md](ui.md#3-standard-dialogs-commondialog-vb-commondialog)
+
+```
+commondialog id=dlg title="Open a picture" filter="Pictures|#?.(png|iff|jpg)"
+```
+
+| Property | Type | Design-time key | Notes |
+|---|---|---|---|
+| `DialogTitle` | String | `title` | |
+| `Filter` | String | `filter` | AmigaDOS pattern, or VB's `"Text\|*.txt;*.doc"` |
+| `InitDir` | String | `initdir` | |
+| `Flags` | Long | `flags` | `cdlOFNAllowMultiselect` &H200, `cdlOFNOverwritePrompt` &H2, `cdlOFNFileMustExist` &H1000 |
+| `FileName` | String | — | full path |
+| `FileTitle` | String, R/O | — | |
+| `FileCount` | Long, R/O | — | |
+| `Files(i)` | String, R/O | — | multi-select |
+| `CancelError` | Boolean | — | cancelling raises error 32755 |
+| `Cancelled` | Boolean, R/O | — | |
+| `FontName`, `FontSize`, `FontBold`, `FontItalic`, `FontUnderline` | | — | ShowFont |
+| `Color` | Long | — | ShowColor |
+| `ScreenModeID`, `ScreenWidth`, `ScreenHeight`, `ScreenDepth` | Long | — | ShowScreenMode |
+| `ShowOpen` | method | | |
+| `ShowSave` | method | | |
+| `ShowFont` | method | | |
+| `ShowColor` | method | | |
+| `ShowScreenMode` | method | | |
+| `ShowMessage(prompt, buttons [, title [, icon]])` | method | | returns the button number, 1 = leftmost |
+
+No events.
+
 ## Requesters
 
 - `MsgBox(prompt [, buttons [, title]])` — an Intuition requester (requester.class) with the
@@ -363,6 +590,20 @@ control the last context menu was opened over.
 - `InputBox(prompt [, title [, default]])` — a requester with a string gadget; returns "" when
   cancelled.
 - The title defaults to the program name (`App.Title`).
+- `App.Request(prompt, "_Save|_Discard|_Cancel" [, title [, icon]])` — your own buttons;
+  returns 1 for the leftmost ... n for the last (Esc). See [ui.md](ui.md) for the rest of the
+  App object (ToolType, ARexxPort, SaveIcon, ShowHelp...).
+
+## Drag and drop from Workbench
+
+A form with `dropfiles=1` (or `Me.OLEDropMode = 1`) is an AppWindow. Files dropped on it fire
+`Form_OLEDragDrop(Count As Integer, X As Integer, Y As Integer)`, or over a control with
+`dropfiles=1` `<id>_OLEDragDrop(Count As Integer, X As Integer, Y As Integer)` (X, Y inside the
+control); the files are `App.DropFile(0)` .. `App.DropFile(Count - 1)`.
+
+| Event | Signature | When |
+|---|---|---|
+| `OLEDragDrop` | `<id>_OLEDragDrop(Count As Integer, X As Integer, Y As Integer)` / `Form_OLEDragDrop(...)` | icons dropped from Workbench |
 
 ## Event order
 

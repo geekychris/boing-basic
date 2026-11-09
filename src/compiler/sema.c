@@ -783,6 +783,16 @@ static Node *lvalue_of(Ctx *c, Node *e, const char *what)
     return t;
 }
 
+/* a Dim'd local with the name of a module-level or Public constant hides it in the
+   procedure (legal VB, names are case-insensitive: `Dim acc` and `Const ACC`): a warning.
+   Not for parameters: a parameter named like a constant is common and seldom a mistake */
+static void warn_hides_const(Ctx *c, const char *name, int file, int line, int col)
+{
+    Sym *g = scope_find(c->proc->mod->scope, name);
+    if (!g || g->kind != SK_CONST || !g->mod) return;
+    diag_warn(c->prog, file, line, col, "local '%s' hides constant '%s' (line %d)", name, g->name, g->line);
+}
+
 static void check_dim_local(Ctx *c, Node *s, NodeList *out)
 {
     int i;
@@ -796,6 +806,7 @@ static void check_dim_local(Ctx *c, Node *s, NodeList *out)
             ERR(c, d, "'%s' is already declared in this procedure (line %d)", d->name, o->line);
             continue;
         }
+        warn_hides_const(c, d->name, d->file, d->line, d->col);
         scope_add(c->proc->scope, v);
         v->proc = c->proc;
         if (is_static) {
@@ -1287,6 +1298,11 @@ static void add_vb_constants(Program *p)
         {"vbKeyDecimal", T_LONG, 110, 0}, {"vbKeyDivide", T_LONG, 111, 0},
         {"vbUnchecked", T_LONG, 0, 0}, {"vbChecked", T_LONG, 1, 0}, {"vbGrayed", T_LONG, 2, 0},
         {"vbLeftButton", T_LONG, 1, 0}, {"vbRightButton", T_LONG, 2, 0}, {"vbMiddleButton", T_LONG, 4, 0},
+        {"vbModal", T_LONG, 1, 0}, {"vbModeless", T_LONG, 0, 0}, {"vbMinimized", T_LONG, 1, 0},
+        {"cdlOFNAllowMultiselect", T_LONG, 0x200, 0}, {"cdlOFNOverwritePrompt", T_LONG, 2, 0},
+        {"cdlOFNFileMustExist", T_LONG, 0x1000, 0}, {"cdlOFNPathMustExist", T_LONG, 0x800, 0},
+        {"cdlOFNNoChangeDir", T_LONG, 8, 0}, {"cdlCancel", T_LONG, 32755, 0},
+        {"flexAlignLeft", T_LONG, 0, 0}, {"flexAlignRight", T_LONG, 1, 0}, {"flexAlignCenter", T_LONG, 2, 0},
         {NULL, 0, 0, 0}
     };
     int i;
@@ -1316,6 +1332,29 @@ static void add_vb_constants(Program *p)
         s->cv.i = v;
         s->ty = type_prim(T_LONG);
         scope_add(p->global, s);
+    }
+}
+
+/* a module-level declaration with the name of another module's Public hides it in this module
+   (legal in VB, names are case-insensitive): a warning, it is easy to do by accident */
+static void warn_shadows(Program *p)
+{
+    int i, b;
+    for (i = 0; i < p->nmods; i++) {
+        Module *m = p->mods[i];
+        Scope *sc = m->scope;
+        if (!sc) continue;
+        for (b = 0; b < sc->cap; b++) {
+            ScopeEnt *en;
+            for (en = sc->tab[b]; en; en = en->next) {
+                Sym *s = en->sym, *g;
+                if (s->is_public || (s->kind != SK_VAR && s->kind != SK_CONST && s->kind != SK_PROC)) continue;
+                g = scope_find_local(p->global, s->name);
+                if (!g || g == s || !g->is_public || !g->mod || g->mod == m) continue;
+                if (g->kind != SK_VAR && g->kind != SK_CONST && g->kind != SK_PROC) continue;
+                diag_warn(p, s->file, s->line, s->col, "'%s' hides the Public '%s' of module %s here", s->name, g->name, g->mod->name);
+            }
+        }
     }
 }
 
@@ -1366,6 +1405,7 @@ int sema_program(Program *p)
     for (i = 0; i < p->nmods; i++) resolve_implements(p, p->mods[i]);
     for (i = 0; i < p->nclasses; i++) layout_class(p, p->classes[i]);
     for (i = 0; i < p->nclasses; i++) check_implements(p, p->classes[i]);
+    warn_shadows(p);
     /* form controls: module-level Object variables */
     for (i = 0; i < p->nmods; i++) {
         Module *m = p->mods[i];

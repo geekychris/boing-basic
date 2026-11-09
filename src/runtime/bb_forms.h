@@ -16,11 +16,12 @@
 typedef struct bb_form bb_form;
 typedef struct bb_ctl bb_ctl;
 
-enum { BB_FV_NONE, BB_FV_INT, BB_FV_STR };
+enum { BB_FV_NONE, BB_FV_INT, BB_FV_STR, BB_FV_OBJ };
 typedef struct bb_fval {
     int type;
     int32_t i;
     const char *s;
+    void *o;            /* BB_FV_OBJ: a bb_obj * argument that isn't a control (a Canvas) */
 } bb_fval;
 
 /* An event: ctl is the control's name, or "Form" for the form's own events; event is
@@ -41,6 +42,9 @@ bb_form *bb_form_load(const char *afg_text, const char *file, bb_form_event_fn f
 const char *bb_form_name(bb_form *f);        /* the window's name= */
 int bb_form_show(bb_form *f);
 int bb_form_hide(bb_form *f);
+/* Show vbModal: show the form and handle events until it is hidden or unloaded; the other forms
+ * get a busy pointer and no input meanwhile (their timers keep running). */
+int bb_form_show_modal(bb_form *f);
 /* Unload: fires QueryUnload/Unload (mode 1 = from code), returns 1 if a sub cancelled it. */
 int bb_form_unload(bb_form *f);
 bb_form *bb_form_find(const char *name);     /* a loaded form by name */
@@ -53,6 +57,9 @@ const char *bb_ctl_kind(bb_ctl *c);          /* "button", "window"... */
 /* Properties. index is the array index for List(i), else -1. */
 int bb_ctl_get(bb_ctl *c, const char *prop, int index, bb_fval *out);
 int bb_ctl_set(bb_ctl *c, const char *prop, int index, const bb_fval *v);
+/* Two-index properties: Cell(row, col), TextMatrix(row, col) (docs/ui.md). */
+int bb_ctl_get2(bb_ctl *c, const char *prop, int i, int j, bb_fval *out);
+int bb_ctl_set2(bb_ctl *c, const char *prop, int i, int j, const bb_fval *v);
 /* Methods: AddItem, RemoveItem, Clear, SetFocus, Refresh, ShowOpen, Show, Hide, Move. */
 int bb_ctl_call(bb_ctl *c, const char *method, int argc, const bb_fval *argv, bb_fval *ret);
 
@@ -70,6 +77,14 @@ void bb_forms_doevents(void);
  * cancelled. title NULL = the program's name. */
 int bb_ui_msgbox(const char *prompt, int buttons, const char *title);
 char *bb_ui_inputbox(const char *prompt, const char *title, const char *def);
+/* A requester with the program's own buttons, "_Save|_Discard|_Cancel": returns 1 for the
+ * leftmost button ... n for the last (also Esc / close). icon = MsgBox's vbCritical... bits. */
+int bb_ui_request(const char *prompt, const char *buttons, const char *title, int icon);
+
+/* A CommonDialog without a form (CreateObject("Boing.CommonDialog")): a bb_ctl of kind
+ * commondialog for bb_ctl_get/set/call. NULL where the platform has no requesters. */
+bb_ctl *bb_dialog_new(void);
+void bb_dialog_free(bb_ctl *c);
 
 /* Canvas (canvas.c): the OS window (struct Window * on AmigaOS) of a control and the control's
  * box inside it. 0 when the form isn't open or the platform has no windows. */

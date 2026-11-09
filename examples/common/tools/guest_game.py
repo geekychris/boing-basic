@@ -4,6 +4,8 @@ FIFO ticket, emulator lock, "CLAUDE IS TESTING" banner; BB_GUEST=m1|spark|local)
 
     guest_game.py PROJECT.bbp MODE [game args...]
       MODE vm      build/os4/boing run PROJECT.bbp args
+           shot:OUT.png:SECONDS[:native]   start the game (VM, or the native build), wait,
+                   save a screenshot of the guest's screen (QEMU HMP screendump), stop it
            jit     the same with --jit
            native  boing build --target os4, then the executable
            all     vm, jit and native one after the other
@@ -59,12 +61,34 @@ def stop_ours(m):
         m.tool("amiga_dos_command", command="break %s C" % num)
 
 
+def screendump(out_png):
+    """The guest's screen as a PNG (QEMU's HMP monitor on port 2348 of the machine QEMU runs on)."""
+    import tempfile
+    from PIL import Image
+    tmp = tempfile.mktemp(suffix=".ppm")
+    if g.SSH:
+        subprocess.run(["ssh", g.SSH, "printf 'screendump /tmp/bbg_shot.ppm\\n' | nc -w 3 127.0.0.1 2348 >/dev/null"], check=True)
+        time.sleep(1)
+        subprocess.run(["scp", "-q", g.SSH + ":/tmp/bbg_shot.ppm", tmp], check=True)
+    else:
+        subprocess.run("printf 'screendump %s\\n' | nc -w 3 127.0.0.1 2348 >/dev/null" % tmp, shell=True, check=True)
+        time.sleep(1)
+    Image.open(tmp).save(out_png)
+    os.unlink(tmp)
+    print("screenshot", out_png)
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
     src, mode, args = os.path.abspath(sys.argv[1]), sys.argv[2], " ".join(sys.argv[3:])
     limit = float(os.environ.get("BB_TEST_TIMEOUT", "300"))
+    shot = None
+    if mode.startswith("shot:"):
+        parts = mode.split(":")
+        shot = (os.path.abspath(parts[1]), float(parts[2]))
+        mode = parts[3] if len(parts) > 3 else "vm"
     modes = ["vm", "jit", "native"] if mode == "all" else [mode]
     exe = None
     if "native" in modes:
@@ -88,6 +112,14 @@ def main():
                 g.push(m, os.path.join(ROOT, "build/os4/boing"), "RAM:bbg/boing")
                 cmd = "RAM:bbg/boing run %s%s %s" % ("--jit " if md == "jit" else "", amiga(src), args)
             m.tool("amiga_dos_command", command="cd " + d)
+            if shot:
+                m.tool("amiga_dos_command", command="run >NIL: %s >RAM:bbg/shot.out *>RAM:bbg/shot.err" % cmd)
+                time.sleep(shot[1])
+                screendump(shot[0])
+                stop_ours(m)
+                time.sleep(3)
+                print(str(m.tool("amiga_dos_command", command="type RAM:bbg/shot.out")))
+                continue
             out = run(m, cmd, "RAM:bbg/%s.out" % md, limit)
             print("== %s: %s\n%s" % (md, cmd, out.strip()))
             ok &= "FAIL" not in out

@@ -8,11 +8,14 @@
  * call itself.
  */
 #include "canvas.h"
+#include <math.h>
+#include "audio.h"
 #include "canvas_font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <math.h>
 
 typedef struct cv_image {
     int32_t w, h;
@@ -163,13 +166,56 @@ static void fill_rect(bb_canvas *c, int32_t x1, int32_t y1, int32_t x2, int32_t 
     for (y = y1; y <= y2; y++) hspan(c, x1, x2, y, col);
 }
 
+/* Liang-Barsky: clip the segment to [lo, hi] boxes; returns 0 if nothing is left */
+static int clip_seg(double *x1, double *y1, double *x2, double *y2, double xlo, double ylo, double xhi, double yhi)
+{
+    double t0 = 0, t1 = 1, dx = *x2 - *x1, dy = *y2 - *y1;
+    double p[4], q[4];
+    int i;
+    p[0] = -dx; q[0] = *x1 - xlo;
+    p[1] = dx;  q[1] = xhi - *x1;
+    p[2] = -dy; q[2] = *y1 - ylo;
+    p[3] = dy;  q[3] = yhi - *y1;
+    for (i = 0; i < 4; i++) {
+        if (p[i] == 0) { if (q[i] < 0) return 0; continue; }
+        {
+            double r = q[i] / p[i];
+            if (p[i] < 0) { if (r > t1) return 0; if (r > t0) t0 = r; }
+            else { if (r < t0) return 0; if (r < t1) t1 = r; }
+        }
+    }
+    {
+        double ax = *x1, ay = *y1;
+        *x1 = ax + t0 * dx; *y1 = ay + t0 * dy;
+        *x2 = ax + t1 * dx; *y2 = ay + t1 * dy;
+    }
+    return 1;
+}
+
+#define LINE_GUARD 1024     /* lines within this far of the target are drawn unclipped (exact pixels) */
+
 static void line(bb_canvas *c, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t col)
 {
-    int32_t dx = x2 > x1 ? x2 - x1 : x1 - x2, dy = y2 > y1 ? y1 - y2 : y2 - y1;
-    int32_t sx = x1 < x2 ? 1 : -1, sy = y1 < y2 ? 1 : -1, e = dx + dy, e2;
-    /* both ends far off the same side: nothing to draw */
+    int32_t dx, dy, sx, sy, e, e2;
+    /* both ends off the same side: nothing to draw */
     if ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 >= c->tw && x2 >= c->tw) || (y1 >= c->th && y2 >= c->th))
         return;
+    if (x1 < -LINE_GUARD || x2 < -LINE_GUARD || y1 < -LINE_GUARD || y2 < -LINE_GUARD ||
+        x1 > c->tw + LINE_GUARD || x2 > c->tw + LINE_GUARD || y1 > c->th + LINE_GUARD || y2 > c->th + LINE_GUARD) {
+        /* a very long line (e.g. a projected 3D edge ending near the camera): clip it to the
+           target plus the guard band first, so the work is bounded by the target's size */
+        double fx1 = x1, fy1 = y1, fx2 = x2, fy2 = y2;
+        if (!clip_seg(&fx1, &fy1, &fx2, &fy2, -LINE_GUARD, -LINE_GUARD, c->tw + LINE_GUARD, c->th + LINE_GUARD)) return;
+        x1 = (int32_t)floor(fx1 + 0.5); y1 = (int32_t)floor(fy1 + 0.5);
+        x2 = (int32_t)floor(fx2 + 0.5); y2 = (int32_t)floor(fy2 + 0.5);
+        if ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 >= c->tw && x2 >= c->tw) || (y1 >= c->th && y2 >= c->th))
+            return;
+    }
+    dx = x2 > x1 ? x2 - x1 : x1 - x2;
+    dy = y2 > y1 ? y1 - y2 : y2 - y1;
+    sx = x1 < x2 ? 1 : -1;
+    sy = y1 < y2 ? 1 : -1;
+    e = dx + dy;
     if (y1 == y2) { hspan(c, x1, x2, y1, col); return; }
     for (;;) {
         plot(c, x1, y1, col);
@@ -355,6 +401,9 @@ static int save_ppm(const char *path, const uint32_t *px, int32_t w, int32_t h)
     return fclose(f) == 0;
 }
 
+/* the paint-program members (FloodFill, DrawImageScaled, SavePNG, ...): see that file */
+#include "canvas_paint_impl.h"
+
 /* ---------------------------------------------------------------- the object */
 
 enum {
@@ -363,7 +412,7 @@ enum {
     M_FREEIMAGE, M_SETTARGET, M_DRAWIMAGE, M_DRAWIMAGEPART, M_IMAGEWIDTH, M_IMAGEHEIGHT, M_KEYDOWN,
     M_SAVEIMAGE, M_INJECTKEY, M_RESIZE,
     P_WIDTH, P_HEIGHT, P_FORECOLOR, P_FILLCOLOR, P_BACKCOLOR, P_CURRENTX, P_CURRENTY, P_FRAMES,
-    P_TARGET, P_NAME, P_BLITMODE, P_BLITINFO, P_SCALE
+    P_TARGET, P_NAME, P_BLITMODE, P_BLITINFO, P_SCALE, P_LEFT, P_TOP
 };
 
 static const struct { const char *name; int32_t id; } members[] = {
@@ -380,7 +429,12 @@ static const struct { const char *name; int32_t id; } members[] = {
     {"ForeColor", P_FORECOLOR}, {"FillColor", P_FILLCOLOR}, {"BackColor", P_BACKCOLOR},
     {"CurrentX", P_CURRENTX}, {"CurrentY", P_CURRENTY}, {"Frames", P_FRAMES}, {"Target", P_TARGET},
     {"Name", P_NAME}, {"BlitMode", P_BLITMODE}, {"BlitInfo", P_BLITINFO}, {"Scale", P_SCALE},
+    {"Left", P_LEFT}, {"Top", P_TOP},
 };
+
+#define CV_CTL_MEMBER 10000
+static char *ctl_names[64];
+static int n_ctl_names;
 
 static int32_t cv_find(const bb_class *cls, const char *name)
 {
@@ -389,6 +443,18 @@ static int32_t cv_find(const bb_class *cls, const char *name)
     if (!name || !*name) return BB_NOMEMBER;
     for (i = 0; i < sizeof members / sizeof members[0]; i++)
         if (strcasecmp(members[i].name, name) == 0) return members[i].id;
+    {
+        int32_t pid = paint_find(name);       /* the paint members (canvas_paint_impl.h) */
+        if (pid != BB_NOMEMBER) return pid;
+    }
+    /* other names go to the form control the canvas shows in (ContextMenu, Visible,
+       ToolTipText, Left/Top...; docs/ui.md), when it has one */
+    for (i = 0; i < (size_t)n_ctl_names; i++)
+        if (strcasecmp(ctl_names[i], name) == 0) return CV_CTL_MEMBER + (int32_t)i;
+    if (n_ctl_names < 64) {
+        ctl_names[n_ctl_names] = strdup(name);
+        return CV_CTL_MEMBER + n_ctl_names++;
+    }
     return BB_NOMEMBER;
 }
 
@@ -446,6 +512,15 @@ static void cv_invoke(bb_obj *self, int32_t id, int kind, int argc, bb_value *ar
     const char *s;
     int setting = (kind & (BB_INV_LET | BB_INV_SET)) != 0;
 
+    if (id >= CV_CTL_MEMBER) {
+        if (!c->ctl) bb_raise(438, NULL);
+        bb_ctl_invoke_named(c->ctl, ctl_names[id - CV_CTL_MEMBER], kind, argc, argv, ret);
+        return;
+    }
+    if (id >= MP_FLOODFILL) {
+        paint_invoke(c, id, argc, argv, ret);
+        return;
+    }
     switch (id) {
     case M_CLS: {
         int32_t i, n = c->tw * c->th;
@@ -595,7 +670,8 @@ static void cv_invoke(bb_obj *self, int32_t id, int kind, int argc, bb_value *ar
         int32_t w = 0, h = 0;
         uint32_t *px;
         s = args_(argc, argv, 0, &hold, &len);
-        px = canvas_plat_load_picture(s, &w, &h);
+        px = paint_load_picture(s, &w, &h);       /* PNG and IFF ILBM: the same everywhere */
+        if (!px) px = canvas_plat_load_picture(s, &w, &h);
         if (!px) px = load_ppm(s, &w, &h);
         if (!px) {
             FILE *f = fopen(s, "rb");
@@ -692,6 +768,14 @@ static void cv_invoke(bb_obj *self, int32_t id, int kind, int argc, bb_value *ar
         if (setting) bb_raise(383, NULL);
         *ret = bb_v_long(c->scale);
         return;
+    case P_LEFT: case P_TOP: {  /* the control's place in the window (0 off-screen) */
+        bb_fval out;
+        if (setting) bb_raise(383, NULL);
+        out.type = 0; out.i = 0; out.s = NULL;
+        if (c->ctl && bb_ctl_get(c->ctl, id == P_LEFT ? "Left" : "Top", -1, &out) != 0) out.i = 0;
+        *ret = bb_v_long(out.i);
+        return;
+    }
     case P_BLITINFO:
         if (setting) bb_raise(383, NULL);
         *ret = bb_v_str(bb_str_from_c(canvas_plat_blit_info()));
@@ -717,6 +801,16 @@ static const bb_class canvas_class = {
 };
 
 int bb_is_canvas(const bb_obj *o) { return o && o->cls == &canvas_class; }
+
+uint32_t *bb_canvas_pixels(bb_obj *o, int32_t *w, int32_t *h)
+{
+    bb_canvas *c;
+    if (!bb_is_canvas(o)) return NULL;
+    c = (bb_canvas *)o;
+    *w = c->tw;
+    *h = c->th;
+    return c->tp;
+}
 
 bb_obj *bb_canvas_new(int32_t w, int32_t h, bb_ctl *ctl)
 {
@@ -768,6 +862,17 @@ int bb_canvas_ctl_geometry(bb_ctl *ctl, int *w, int *h, int *scale)
     return 0;
 }
 
+/* Clipboard.GetPicture (docs/ui.md): a picture copied into the back buffer (resized to w x h) */
+int bb_canvas_put_picture(bb_obj *o, const uint32_t *px, int32_t w, int32_t h)
+{
+    bb_canvas *c = (bb_canvas *)o;
+    int32_t i, n = w * h;
+    if (!bb_is_canvas(o) || w <= 0 || h <= 0) return 0;
+    if (w != c->w || h != c->h) resize(c, w, h);
+    for (i = 0; i < n; i++) c->back[i] = px[i] | 0xFF000000u;     /* a loop: the guest's big-memcpy bug */
+    return 1;
+}
+
 void bb_canvas_key_event(int key, int down)
 {
     if (key >= 0 && key < 512) keys[key] = down ? 1 : 0;
@@ -779,6 +884,12 @@ bb_obj *bb_create_object(const bb_str *progid)
 {
     const char *p = bb_str_ptr(progid);
     if (!strcasecmp(p, "Boing.Canvas") || !strcasecmp(p, "Canvas")) return bb_canvas_new(320, 200, NULL);
+    if (!strcasecmp(p, "Boing.Engine3D") || !strcasecmp(p, "Engine3D")) return bb_engine3d_new();
+    if (!strcasecmp(p, "Boing.Audio") || !strcasecmp(p, "Audio")) return bb_audio_new();
+    {
+        bb_obj *o = bb_forms_create_object(p);       /* Boing.CommonDialog (forms_rt.c) */
+        if (o) return o;
+    }
     bb_raise(429, NULL);
     return NULL;
 }
