@@ -18,8 +18,8 @@
 
 extern char **environ;
 
-static volatile sig_atomic_t brk;
-static void on_sigint(int s) { (void)s; brk = 1; }
+static volatile sig_atomic_t g_brk;
+static void on_sigint(int s) { (void)s; g_brk = 1; }
 char *bb_plat_stack_limit(char *here)
 {
     struct rlimit rl;
@@ -31,7 +31,7 @@ char *bb_plat_stack_limit(char *here)
 }
 
 void bb_plat_init(int argc, char **argv) { (void)argc; (void)argv; signal(SIGINT, on_sigint); }
-int bb_plat_break(void) { int b = brk; brk = 0; return b; }
+int bb_plat_break(void) { int b = g_brk; g_brk = 0; return b; }
 void bb_plat_shutdown(void) { fflush(stdout); }
 
 void bb_plat_write(const char *p, size_t n) { fwrite(p, 1, n, stdout); }

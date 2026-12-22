@@ -46,7 +46,7 @@ count of the numbers in a selected range.
 
 Drag the right edge of a column letter to make the column wider or narrower, the
 bottom edge of a row number to make the row taller or lower.
-The mouse wheel scrolls; Alt+cursor keys jump to the edges, Shift+Ctrl+Up/Down by a page.
+The mouse wheel scrolls; Alt+cursor jumps to the edges; Shift+Ctrl with Up or Down pages.
 @ENDNODE
 
 @NODE Formulas "Formulas"

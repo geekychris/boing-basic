@@ -41,6 +41,24 @@ build/boing build prog.bbp --target os4 # AmigaOS 4 executable via Docker (docs/
 make opengl               # Mesa's software OpenGL for Extension=opengl programs (docs/opengl.md)
 ```
 
+### Running the CI checks locally
+
+CI is the lab's Jenkins `pr-check` job (not GitHub Actions), driven by
+[cloudstack.build.yaml](cloudstack.build.yaml). `make -j4 && make test`, or `cws build run`, runs
+the same check.
+
+On Linux it needs cc, make, python3, curl, patch, bzip2, openssl and zlib. The first run downloads
+Mesa 7.8.2 and, if the compiler has no `sqlite3.h`, SQLite 3.40.1 (both checksummed; SQLite is
+built into `build/deps`).
+
+Some checks print `SKIP` with the reason when what they need is missing:
+
+| Skipped | Needs | Fail instead of skipping |
+|---|---|---|
+| OS4 cross build | Docker | `REQUIRE_OS4=1` (`OS4_CHECK=0` skips on purpose) |
+| the four game ports' comparison with their C originals (the committed traces are still compared) | `amiga_mcp` checked out beside this repository | `REQUIRE_AMIGA_MCP=1` |
+| `tests-os4/`, `tests-net/os4-run.sh` (never run by `make test`) | an AmigaOS 4 guest | |
+
 Docs: [language reference](docs/language.md), [runtime C API](docs/runtime-api.md),
 [forms and events](docs/forms-events.md), [AmigaOS 4](docs/os4.md), [OpenGL](docs/opengl.md).
 

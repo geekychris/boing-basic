@@ -1405,7 +1405,7 @@ static void add_vb_constants(Program *p)
         s->ty = type_prim(k[i].type);
         scope_add(p->global, s);
     }
-    /* vbKeyA..Z, vbKey0..9, vbKeyF1..F16, vbKeyNumpad0..9 */
+    /* the vbKey constants: letters A..Z, digits 0..9, F1..F16 and the numeric pad */
     for (i = 0; i < 26 + 10 + 16 + 10; i++) {
         char nm[24];
         long v;

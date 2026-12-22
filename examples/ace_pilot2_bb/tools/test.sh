@@ -1,7 +1,8 @@
 #!/bin/sh
 # Ace Pilot 2's rules on the host (make test): Trace.bbp in the VM, the VM with every loop
 # JIT-compiled, and native must print tests/trace.out, which is the C original's output
-# (tools/trace.sh; it is also compared when amiga_mcp is checked out beside boing_basic).
+# (tools/trace.sh; it is also compared when amiga_mcp is checked out beside boing_basic;
+# REQUIRE_AMIGA_MCP=1 fails when it is not).
 D=$(cd "$(dirname "$0")/.." && pwd); ROOT=$(cd "$D/../.." && pwd)
 BOING=${BOING:-$ROOT/build/boing}; T=${TMP:-$ROOT/build/tests}; mkdir -p "$T"
 fail=0
@@ -14,5 +15,8 @@ fi
 M=$(cd "$ROOT/.." && pwd)/amiga_mcp
 if [ -f "$M/examples/ace_pilot2/ap_core.c" ]; then
     TMPDIR="$T" AMIGA_MCP="$M" sh "$D/tools/trace.sh" > "$T/ap_c-original.txt" 2>&1; check c-original
+else
+    echo "SKIP ace_pilot2 c-original: amiga_mcp not checked out beside this repo"
+    [ "${REQUIRE_AMIGA_MCP:-0}" = 1 ] && fail=1
 fi
 exit $fail

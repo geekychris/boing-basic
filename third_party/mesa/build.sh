@@ -41,6 +41,13 @@ if [ ! -d "Mesa-$VER" ] || [ "$(cat "Mesa-$VER/.bb-patches" 2>/dev/null)" != "$w
 fi
 
 if [ "$what" = host ] || [ "$what" = all ]; then
+    # objects from another compiler can link and then crash: stamp it, and rebuild when it differs
+    cc_id="${CC:-cc} $(${CC:-cc} --version 2>/dev/null || true)"
+    if [ "$(cat obj/host/.bb-cc 2>/dev/null)" != "$cc_id" ]; then
+        rm -rf obj/host out/host
+        mkdir -p obj/host
+        printf '%s\n' "$cc_id" > obj/host/.bb-cc
+    fi
     make -j"$JOBS" TARGET=host
 fi
 if [ "$what" = os4 ] || [ "$what" = all ]; then

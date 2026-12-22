@@ -30,7 +30,8 @@ done
 # the JIT's decision is logged once with -v (on, off with the reason, or forced), never without
 n=$(cd "$d/apppath" && "$B" run --jit -v apppath.bas 2>&1 >/dev/null | grep -c '^jit: ')
 [ "$n" = 1 ] || { echo "FAIL cli jit -v: $n decision lines"; fail=1; }
-n=$(cd "$d/apppath" && "$B" run --jit-force -v apppath.bas 2>&1 >/dev/null | grep -c '^jit: on (.*forced)')
+case $(uname -m) in arm64|aarch64) forced='^jit: on (.*forced)' ;; *) forced='^jit: off: no backend for this CPU' ;; esac
+n=$(cd "$d/apppath" && "$B" run --jit-force -v apppath.bas 2>&1 >/dev/null | grep -c "$forced")
 [ "$n" = 1 ] || { echo "FAIL cli jit-force -v: $n lines"; fail=1; }
 n=$(cd "$d/apppath" && "$B" run --jit apppath.bas 2>&1 >/dev/null | grep -c '^jit: ')
 [ "$n" = 0 ] || { echo "FAIL cli jit without -v logged"; fail=1; }

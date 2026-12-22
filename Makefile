@@ -1,7 +1,7 @@
 # Boing BASIC - host build (macOS / Linux)
 CC      ?= cc
 CFLAGS  ?= -O2 -g
-WARN     = -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
+WARN     = -std=c99 -D_DEFAULT_SOURCE= -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 B        = build
 PLAT    ?= posix
 
@@ -69,7 +69,8 @@ $(B)/libboingvm.a: $(B)/obj/main/main.o $(B)/obj/main/vmext_default.o $(CC_OBJ) 
 # libboing.a where native builds and `boing vm` look for libraries. `make opengl` builds it (and
 # downloads the Mesa source once); STD_EXTS=opengl needs it first.
 MESA_HOST = third_party/mesa/out/host/libOSMesa.a
-$(MESA_HOST):
+# FORCE: build.sh runs every time and rebuilds only for new patches or another compiler
+$(MESA_HOST): FORCE
 	sh third_party/mesa/build.sh host
 $(B)/libOSMesa.a: $(MESA_HOST)
 	@mkdir -p $(B)
@@ -81,8 +82,16 @@ $(B)/include/boing.h: $(wildcard src/runtime/*.h)
 	@mkdir -p $(B)/include
 	cp src/runtime/*.h $(B)/include/
 
-test: all
+# SQLite headers and library for the extension tests: the system's, else built into build/deps
+sqlite-deps:
+	@sh tools/sqlite-deps.sh
+
+# the test recipe and its nested `boing build` / `boing vm` compiles search build/deps too
+test: export CPATH := $(CURDIR)/build/deps/include$(if $(CPATH),:$(CPATH))
+test: export LIBRARY_PATH := $(CURDIR)/build/deps/lib$(if $(LIBRARY_PATH),:$(LIBRARY_PATH))
+test: all sqlite-deps
 	@sh tools/stackcheck.sh
+	@sh tests/stackcheck/run.sh
 	@sh tools/flags-check.sh
 	@python3 tools/genmembers.py --check
 	@python3 tools/gen-opengl.py --check
@@ -98,6 +107,7 @@ test: all
 	@sh tests/cli/run.sh $(CURDIR)/build/boing
 	@sh tests/ext/run.sh $(CURDIR)/build/boing
 	@sh tests/opengl/run.sh $(CURDIR)/build/boing
+	@sh tests/mesa/run.sh
 	@sh examples/riffwright/tests/run.sh $(CURDIR)/build/boing
 	@sh examples/stack_tower_bb/tools/test.sh
 	@sh examples/orbit_docking_bb/tools/test.sh
@@ -105,6 +115,7 @@ test: all
 	@sh examples/scairy_fun_bb/tools/test.sh
 	@for t in examples/*/tests/host-test.sh; do sh $$t || exit 1; done
 	@python3 tools/manual-check.py
+	@echo 'SKIP tests-os4/ and tests-net/os4-run.sh: need an AmigaOS 4 guest'
 
 manual-pdf:
 	sh tools/manual-pdf.sh $(PDF_ARGS)
@@ -122,7 +133,7 @@ manual-test: all
 clean:
 	rm -rf $(B)
 
-.PHONY: all test clean FORCE opengl manual-test manual-pdf manual-pdf-test manual-diagrams
+.PHONY: all test sqlite-deps clean FORCE opengl manual-test manual-pdf manual-pdf-test manual-diagrams
 
 bench: all
 	python3 tools/bench.py $(BENCH_ARGS)
