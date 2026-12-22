@@ -69,7 +69,8 @@ $(B)/libboingvm.a: $(B)/obj/main/main.o $(B)/obj/main/vmext_default.o $(CC_OBJ) 
 # libboing.a where native builds and `boing vm` look for libraries. `make opengl` builds it (and
 # downloads the Mesa source once); STD_EXTS=opengl needs it first.
 MESA_HOST = third_party/mesa/out/host/libOSMesa.a
-$(MESA_HOST):
+# FORCE: build.sh runs every time and rebuilds only for new patches or another compiler
+$(MESA_HOST): FORCE
 	sh third_party/mesa/build.sh host
 $(B)/libOSMesa.a: $(MESA_HOST)
 	@mkdir -p $(B)
@@ -106,6 +107,7 @@ test: all sqlite-deps
 	@sh tests/cli/run.sh $(CURDIR)/build/boing
 	@sh tests/ext/run.sh $(CURDIR)/build/boing
 	@sh tests/opengl/run.sh $(CURDIR)/build/boing
+	@sh tests/mesa/run.sh
 	@sh examples/riffwright/tests/run.sh $(CURDIR)/build/boing
 	@sh examples/stack_tower_bb/tools/test.sh
 	@sh examples/orbit_docking_bb/tools/test.sh
