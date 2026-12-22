@@ -90,6 +90,7 @@ test: export CPATH := $(CURDIR)/build/deps/include$(if $(CPATH),:$(CPATH))
 test: export LIBRARY_PATH := $(CURDIR)/build/deps/lib$(if $(LIBRARY_PATH),:$(LIBRARY_PATH))
 test: all sqlite-deps
 	@sh tools/stackcheck.sh
+	@sh tests/stackcheck/run.sh
 	@sh tools/flags-check.sh
 	@python3 tools/genmembers.py --check
 	@python3 tools/gen-opengl.py --check
