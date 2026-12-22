@@ -1,0 +1,11 @@
+commands:
+    setup: cc --version | head -n 1; python3 --version
+    build: make -j4
+    verify: make -j4 && make test
+timeouts:
+    verify: 30m
+environment:
+    capabilities:
+        - claude-code
+        - git-tools
+        - cpp-toolchain
