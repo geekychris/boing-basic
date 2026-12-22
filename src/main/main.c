@@ -428,7 +428,8 @@ int main(int argc, char **argv)
         /* boing links PROG.bbp [os4|host]: the extensions' link flags (-lsqlite3 ...) for a target */
         Program *p = load(argv[2]);
         if (p->nerrors) return 1;
-        printf("%s\n", bbx_link_flags(p, argc > 3 && !strcmp(argv[3], "os4")) + (p->nlinks ? 1 : 0));
+        const char *flags = bbx_link_flags(p, argc > 3 && !strcmp(argv[3], "os4"));
+        printf("%s\n", *flags ? flags + 1 : flags);
         return 0;
     }
     if (!strcmp(cmd, "members")) {

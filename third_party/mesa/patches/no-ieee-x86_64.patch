@@ -1,0 +1,11 @@
+--- a/src/mesa/main/compiler.h	2026-12-22 17:30:25.017485999 +0000
++++ b/src/mesa/main/compiler.h	2026-12-22 17:30:25.034486415 +0000
+@@ -354,7 +354,7 @@
+  */
+ #if defined(__i386__) || defined(__386__) || defined(__sparc__) || \
+     defined(__s390x__) || defined(__powerpc__) || \
+-    defined(__x86_64__) || \
++    \
+     defined(ia64) || defined(__ia64__) || \
+     defined(__hppa__) || defined(hpux) || \
+     defined(__mips) || defined(_MIPS_ARCH) || \

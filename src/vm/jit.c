@@ -18,7 +18,7 @@
 #include <proto/exec.h>
 #define JIT_HOST_BACKEND (&jit_ppc32)
 #else
-#define JIT_HOST_BACKEND NULL
+#define JIT_HOST_BACKEND ((const JBackend *)0)
 #endif
 
 int jit_threshold = 2;

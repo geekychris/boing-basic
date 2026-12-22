@@ -18,6 +18,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 os.environ["OS4_MCP"] = "http://127.0.0.1:9/mcp"
+for g in ("M1", "M1C"):
+    os.environ["BB_SSH_" + g] = "nobody@guest.invalid"
 ok = True
 
 

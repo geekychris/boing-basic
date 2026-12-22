@@ -1,7 +1,7 @@
 # Boing BASIC - host build (macOS / Linux)
 CC      ?= cc
 CFLAGS  ?= -O2 -g
-WARN     = -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
+WARN     = -std=c99 -D_DEFAULT_SOURCE= -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 B        = build
 PLAT    ?= posix
 
@@ -81,7 +81,14 @@ $(B)/include/boing.h: $(wildcard src/runtime/*.h)
 	@mkdir -p $(B)/include
 	cp src/runtime/*.h $(B)/include/
 
-test: all
+# SQLite headers and library for the extension tests: the system's, else built into build/deps
+sqlite-deps:
+	@sh tools/sqlite-deps.sh
+
+# the test recipe and its nested `boing build` / `boing vm` compiles search build/deps too
+test: export CPATH := $(CURDIR)/build/deps/include$(if $(CPATH),:$(CPATH))
+test: export LIBRARY_PATH := $(CURDIR)/build/deps/lib$(if $(LIBRARY_PATH),:$(LIBRARY_PATH))
+test: all sqlite-deps
 	@sh tools/stackcheck.sh
 	@sh tools/flags-check.sh
 	@python3 tools/genmembers.py --check
@@ -105,6 +112,7 @@ test: all
 	@sh examples/scairy_fun_bb/tools/test.sh
 	@for t in examples/*/tests/host-test.sh; do sh $$t || exit 1; done
 	@python3 tools/manual-check.py
+	@echo 'SKIP tests-os4/ and tests-net/os4-run.sh: need an AmigaOS 4 guest'
 
 manual-pdf:
 	sh tools/manual-pdf.sh $(PDF_ARGS)
@@ -122,7 +130,7 @@ manual-test: all
 clean:
 	rm -rf $(B)
 
-.PHONY: all test clean FORCE opengl manual-test manual-pdf manual-pdf-test manual-diagrams
+.PHONY: all test sqlite-deps clean FORCE opengl manual-test manual-pdf manual-pdf-test manual-diagrams
 
 bench: all
 	python3 tools/bench.py $(BENCH_ARGS)
